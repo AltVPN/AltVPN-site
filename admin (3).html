@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>alt VPN: заявки</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0 auto;max-width:720px;padding:20px;background:#0a0b0e;color:#f6f7f9;font:16px/1.5 Arial,sans-serif}
+input,select,button{font:inherit;padding:12px;border-radius:12px;border:1px solid #383c47;background:#1b1c21;color:#f6f7f9}
+button{background:#7ef2bb;color:#0a0b0e;font-weight:700;border:0}
+article{background:#1b1c21;border-radius:18px;padding:16px;margin:12px 0;overflow-wrap:anywhere}
+article p{margin:4px 0 10px;color:#aeb1ba}
+article select{width:100%;background:#0a0b0e}
+</style>
+</head>
+<body>
+<p><a href="/" style="color:#7ef2bb">← На сайт</a></p>
+<h1>Заявки alt VPN</h1>
+<form id="login"><input id="pw" type="password" required placeholder="Пароль" autocomplete="current-password"> <button>Войти</button></form>
+<p id="note" role="status"></p>
+<select id="filter" hidden aria-label="Фильтр по статусу"></select>
+<div id="list"></div>
+<script>
+const $ = s => document.querySelector(s);
+const STATUSES = ["Новая", "Сообщил об оплате", "Оплачено", "Ключ выдан", "Отклонено"];
+let password = "", rows = [], timer;
+const el = (tag, text) => Object.assign(document.createElement(tag), {textContent: text ?? ""});
+["Все", ...STATUSES].forEach(s => $("#filter").append(el("option", s)));
+async function call(url, body) {
+  const r = await fetch(url, {method: body ? "POST" : "GET", headers: {"X-Password": password}, body: body && JSON.stringify(body)});
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+function show() {
+  const f = $("#filter").value;
+  const list = rows.filter(r => f === "Все" || r.status === f);
+  $("#note").textContent = "Заявок: " + list.length;
+  $("#list").replaceChildren(...list.map(r => {
+    const card = document.createElement("article"), sel = document.createElement("select");
+    STATUSES.forEach(s => sel.append(el("option", s)));
+    sel.value = r.status;
+    sel.onchange = async () => {
+      try { await call("/api/status", {id: r.id, status: sel.value}); r.status = sel.value; show(); }
+      catch (e) { sel.value = r.status; $("#note").textContent = e.message; }
+    };
+    card.append(el("b", r.email), el("p", `${r.plan}, устройств: ${r.devices}, ${r.sum} ₽, ${new Date(r.time * 1000).toLocaleString("ru-RU")}`), sel);
+    return card;
+  }));
+}
+async function refresh() {
+  if (!location.protocol.startsWith("http")) { $("#note").textContent = "Страница открыта как файл. Запустите server.py на сервере и откройте адрес сайта с /admin на конце."; return; }
+  if (document.activeElement.tagName === "SELECT") return;
+  try { rows = await call("/api/orders"); $("#login").hidden = true; $("#filter").hidden = false; show(); }
+  catch (e) { $("#note").textContent = e.message; }
+}
+$("#filter").onchange = show;
+$("#login").onsubmit = async e => {
+  e.preventDefault(); password = $("#pw").value;
+  await refresh(); clearInterval(timer); timer = setInterval(refresh, 15000);
+};
+</script>
+</body>
+</html>
